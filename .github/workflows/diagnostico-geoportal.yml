@@ -1,0 +1,37 @@
+name: Diagnóstico de acceso al Geoportal (solo lectura)
+on:
+  push:
+    branches:
+      - diagnostic/gasolina-geoportal-20270101
+    paths:
+      - '.github/workflows/diagnostico-geoportal.yml'
+permissions: {}
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Comprobar dos fuentes oficiales
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, hashlib, datetime
+          fuentes = {
+            'REST': 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/',
+            'XLS': 'https://geoportalgasolineras.es/resources/files/preciosEESS_es.xls',
+          }
+          valido = False
+          for nombre, url in fuentes.items():
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as r:
+                      data = r.read(20 * 1024 * 1024 + 1)
+                      es_xls = nombre == 'XLS' and r.status == 200 and 0 < len(data) <= 20 * 1024 * 1024 and data.startswith(bytes.fromhex('D0CF11E0A1B11AE1'))
+                      print(datetime.datetime.now(datetime.timezone.utc).isoformat(), nombre, r.status, r.headers.get('Content-Type'), len(data), 'SHA256', hashlib.sha256(data).hexdigest(), 'XLS_VALIDO', es_xls)
+                      valido |= es_xls
+              except urllib.error.HTTPError as e:
+                  print(datetime.datetime.now(datetime.timezone.utc).isoformat(), nombre, e.code, e.headers.get('Content-Type'), 'sin publicación')
+              except Exception as e:
+                  print(nombre, type(e).__name__, 'sin publicación')
+          if not valido:
+              raise SystemExit('No se recibió un XLS válido; no hay respaldo operativo probado.')
+          PY
