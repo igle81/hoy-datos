@@ -1,0 +1,34 @@
+name: QA conectividad COF (solo lectura)
+on:
+  push:
+    branches:
+      - qa/farmacias-cof-conectividad-20270102
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Descargar página pública oficial y verificar fecha
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --max-time 30 'https://www.farmasturias.org/GESCOF/cms/Guardias/FarmaciaBuscar.asp?IdMenu=355' -o /tmp/cof.html
+          python - <<'PY'
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import re
+          from pathlib import Path
+          raw=Path('/tmp/cof.html').read_bytes()
+          html=raw.decode('utf-8', errors='replace')
+          if '\ufffd' in html:
+              html=raw.decode('cp1252', errors='replace')
+          today=datetime.now(ZoneInfo('Europe/Madrid')).date()
+          months='enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
+          date_match=re.search(r'(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})',html,re.I)
+          count=len(re.findall(r'class=["\']MunicipioGuardias["\']',html,re.I))
+          print('Fecha esperada:',today,'Municipios:',count)
+          print('Fecha encontrada:',date_match.group(0) if date_match else 'no encontrada')
+          assert date_match and int(date_match[1])==today.day and date_match[2].lower()==months[today.month-1] and int(date_match[3])==today.year and count>=40
+          PY
